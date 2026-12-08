@@ -1,0 +1,7 @@
+{
+ "name":"bravox-painel","main":"worker/index.mjs","compatibility_date":"2026-12-08",
+ "assets":{"directory":"./dist","binding":"ASSETS","run_worker_first":["/","/api/*","/tv","/tv/"],"html_handling":"auto-trailing-slash"},
+ "images":{"binding":"IMAGES"},
+ "rules":[{"type":"Data","globs":["**/*.jpg","**/*.png"],"fallthrough":true},{"type":"Text","globs":["**/*.html"],"fallthrough":true}],
+ "observability":{"enabled":true,"traces":{"enabled":true}}
+}
