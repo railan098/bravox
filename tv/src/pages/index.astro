@@ -1,5 +1,102 @@
 ---
+// Página da TV. Nenhum framework vai para o navegador: só HTML, CSS e o
+// player ES5 em /tv/player.js. O Worker injeta a programação inicial no
+// <script id="bravox-initial"> para a primeira arte aparecer sem esperar.
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 ---
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Bravox • TV de ofertas</title><link rel="stylesheet" href="/static/tv.css"/></head><body>
-<div id="screen"><img class="brand" src="/static/bravox-branca.png" alt="Mercearia Bravox"/><img id="a" class="layer" alt="Oferta"/><img id="b" class="layer" alt="Oferta"/></div>
-<button id="full" type="button">Tela cheia</button><script type="application/json" id="feed" is:inline>__BRAVOX_FEED__</script><script is:inline src="/static/player.js"></script></body></html>
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#26272B" />
+    <title>Bravox — TV</title>
+    <link rel="icon" href={`${base}/brand/bravox-colorida.png`} />
+    <style is:inline>
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #26272B;
+        cursor: none;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      #stage {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #26272B;
+      }
+      .layer {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        visibility: hidden;
+        background-color: #26272B;
+        background-repeat: no-repeat;
+        background-position: center center;
+        -webkit-background-size: contain;
+        background-size: contain;
+        -webkit-backface-visibility: hidden;
+        backface-visibility: hidden;
+      }
+      .idle {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 3;
+        background: #D8382A;
+      }
+      .idle img {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 44%;
+        max-width: 640px;
+        -webkit-transform: translate(-50%, -50%);
+        transform: translate(-50%, -50%);
+      }
+      .hidden { display: none; }
+      .fullscreen {
+        position: absolute;
+        right: 3%;
+        bottom: 5%;
+        z-index: 4;
+        padding: 14px 26px;
+        border: 3px solid #FFFFFF;
+        border-radius: 10px;
+        background: #26272B;
+        color: #FFFFFF;
+        font: 700 26px/1.1 Arial, Helvetica, sans-serif;
+        cursor: pointer;
+      }
+      .fullscreen:focus {
+        outline: 4px solid #F39A1E;
+        outline-offset: 3px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <div class="layer" id="layer-a" role="img" aria-label="Oferta em exibição"></div>
+      <div class="layer" id="layer-b" role="img" aria-label="Oferta em exibição"></div>
+      <div class="idle" id="idle">
+        <img src={`${base}/brand/bravox-branca.png`} alt="Mercearia Bravox" width="508" height="131" />
+      </div>
+      <button type="button" class="fullscreen" id="fullscreen">Tela cheia</button>
+    </div>
+    <script is:inline id="bravox-initial">window.BRAVOX_INITIAL=null;</script>
+    <script is:inline src={`${base}/player.js`}></script>
+  </body>
+</html>
