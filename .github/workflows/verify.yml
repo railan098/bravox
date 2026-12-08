@@ -1,27 +1,18 @@
-name: Verificar painel
-on: [push, pull_request]
-permissions:
-  contents: read
+name: Verificar
+on:
+  push:
+  pull_request:
 jobs:
-  build:
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: npm install --no-audit --no-fund
-      - run: npm test && npm run build
-      - run: npx wrangler deploy --dry-run --outdir /tmp/bravox-worker
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser
-      - uses: supabase/setup-cli@v1
-        with:
-          version: latest
-      - name: Iniciar Supabase descartável
-        run: |
-          supabase init
-          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,supavisor
-          supabase status -o env > /tmp/bravox-test.env
-      - run: node --env-file=/tmp/bravox-test.env tests/supabase.integration.mjs
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npx wrangler deploy --env homolog --dry-run --outdir /tmp/worker

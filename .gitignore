@@ -1,14 +1,27 @@
+# Segredos
 .env
 .env.*
-!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+# Dependências e builds
 node_modules/
+dist/
 admin/.next/
 admin/out/
+admin/next-env.d.ts
+admin/public/brand/
 tv/dist/
 tv/.astro/
-assets/*.jpg
-assets/*.png
-public/static/bravox-*.png
-dist/
-.dev.vars*
+tv/public/brand/
 .wrangler/
+supabase/.temp/
+supabase/.branches/
+
+# Testes
+test-results/
+tests/e2e/artifacts/
+
+# Arquivos SQL com credenciais (não versionar)
+*.local.sql

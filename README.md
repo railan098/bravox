@@ -1,32 +1,82 @@
-# Painel de ofertas da Mercearia Bravox
+# Painel de ofertas — Mercearia Bravox
 
-Aplicação em português para Mozarlândia, Goiás. O admin React usa Next.js com exportação estática. Astro gera o documento leve da TV com player ES5. Um Cloudflare Worker atende a API na mesma origem e injeta a primeira oferta no HTML. Supabase Auth, Postgres e Storage persistem operadores, fila e arquivos. Cloudflare Images compõe os JPGs. Node é necessário durante o desenvolvimento e o build.
+A equipe publica ofertas pelo celular, confere a prévia 16:9 e coloca na TV da loja sem usar o controle remoto.
 
-O repositório também contém a página estática anterior, identificada como tvcarlosedu no Cloudflare Pages. O painel tem configuração própria para Workers com Static Assets. Use um Worker separado para homologar e só aponte o domínio da loja depois de validar o piloto.
+| Rota | Tecnologia | Papel |
+|---|---|---|
+| `/admin` | Next.js + React + TypeScript (exportação estática) | Painel do operador |
+| `/tv` | Astro + player ES5 escrito à mão | Página da TV (sem React, Next ou SDK do Supabase) |
+| `/api` | Cloudflare Worker (TypeScript), mesma origem | Login, permissões, publicação, programação |
+| — | Supabase Auth, Postgres (RLS) e Storage | Usuários, fila, agendamentos e arquivos |
 
-## Configuração inicial
+O JPG final de 1366 × 768 é gerado no Worker com MozJPEG/PNG em WebAssembly (jSquash) e composição em TypeScript (`shared/raster.ts`). Não usa Sharp nem Cloudflare Images. A prévia do admin usa a mesma função de layout (`shared/layout.ts`).
 
-1. Use Node 22.14+ e npm. Na raiz, execute `npm install` e `npm run build`. O build recupera os bytes originais das imagens incluídas em `assets/*.b64`, compila Next e Astro e cria `dist/`. A arte de exemplo fica embutida no Worker, fora dos arquivos estáticos.
-2. Em um projeto Supabase novo, execute os SQL de `supabase/migrations/` em ordem numérica no SQL Editor. Crie o operador em Authentication → Users, copie seu UUID e execute `insert into public.bravox_admins (user_id) values ('UUID-DO-OPERADOR');`. Desative cadastro público se a loja só aceitar operadores convidados.
-3. Copie `.env.example` para `.dev.vars`. Preencha SUPABASE_URL com a URL do projeto, SUPABASE_PUBLISHABLE_KEY com a chave publicável e SESSION_SECRET com uma chave aleatória de pelo menos 32 caracteres, por exemplo gerada com `openssl rand -hex 32`. Esses arquivos ficam fora do Git. A troca de SESSION_SECRET encerra as sessões. O admin e as datas usam o horário de Goiás.
-4. Execute `npm run dev` e abra o endereço local informado pelo Wrangler em `/admin/`. Use localhost para o cookie seguro. A primeira entrada importa o exemplo como rascunho. Em “Demonstração”, você pode visualizá-lo ou reimportá-lo depois de remover.
-5. Para publicar na sua conta, habilite o recurso Images para o binding IMAGES e confira os limites e os preços no seu plano Cloudflare. Execute `npx wrangler login`. Cadastre, pelo painel do Worker ou `npx wrangler secret put NOME`, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY e SESSION_SECRET. Execute `npm run deploy`. Em Workers Builds com GitHub, use build `npm run build`, deploy `npx wrangler deploy`, raiz do repositório e Node 22. O domínio personalizado é configurado em Workers → Settings → Domains & Routes.
-6. Abra `https://SEU-DOMINIO/admin/` no celular e `https://SEU-DOMINIO/tv` na televisão. A prévia do admin simula a programação vigente em um player independente. A posição do slide pode diferir da TV física.
+> **Plano da Cloudflare:** gerar o JPG consome de 0,3 a 0,6 s de CPU. O plano Workers Free limita cada requisição a 10 ms, então publicar ou editar arte exige **Workers Paid**. Nesse plano, descomente `limits` no `wrangler.jsonc`. Login, fila, pausa, reordenação e `/tv` funcionam nos dois planos.
 
-## Publicação e privacidade
+## 1. Supabase
 
-Rascunhos e originais usam Storage privado. Ao publicar, o servidor cria um JPG 1366 × 768 com fundo vermelho e a logo configurada. Cada versão recebe um endereço próprio. A gravação no banco usa a revisão carregada pelo editor. Se outro operador alterar o registro, atualize a fila e reaplique a edição. A fila inteira é reordenada dentro de uma transação. O exemplo fica restrito a rascunho.
+1. No **SQL Editor**, execute em ordem os arquivos de `supabase/migrations/`:
+   `20261208000001_schema.sql` → `20261208000002_security.sql` → `20261208000003_functions.sql`.
+   Eles criam tabelas, RLS, os buckets `bravox-originals` (privado) e `bravox-display` (público) e as funções.
+2. **Primeiro administrador:** em Authentication → Users → *Add user*, crie o e-mail e a senha do operador com *Auto Confirm*. Depois, no SQL Editor:
+   ```sql
+   insert into public.bravox_admins (user_id)
+   select id from auth.users where email = 'operador@exemplo.com';
+   ```
+   Uma conta que não está em `bravox_admins` consegue entrar, mas não vê nem altera nada.
+3. Em Authentication → Sign In / Providers, desative *Allow new users to sign up*. Assim, só entram contas convidadas.
 
-Os JPGs de exibição ficam no bucket público. Uma pessoa com a URL pode baixar um arquivo enquanto estiver disponível e conservar sua cópia. Encerrar a validade remove a oferta da playlist. Pausar, substituir ou remover agenda a limpeza das versões antigas. A API tenta a limpeza após escritas e ao abrir a fila, em pequenos lotes, e repete em caso de falha. Nunca envie material confidencial para publicação. As transformações de prévia e publicação usam o binding Images e podem consumir a franquia da conta.
+## 2. Execução local
 
-## Testes
+```bash
+npm install
+cp .dev.vars.example .dev.vars   # preencha os 3 valores (veja os comentários)
+npm run build                    # admin + TV → dist/
+npm run dev                      # http://localhost:8787/admin/  e  /tv
+```
 
-`npm test` verifica validação, sessão, CSRF e ausência de ofertas em falha. O workflow de verificação compila os dois frontends, empacota o Worker em dry-run e usa Supabase descartável com Auth, RLS, Storage, CRUD, concorrência e expiração. No teste de integração o binding de imagens é substituído para isolar o Supabase. Para repetir, siga os comandos de .github/workflows/verify.yml. Use as chaves privilegiadas geradas pela stack local apenas nesse teste.
+`SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY` ficam em Project Settings → API Keys. `SESSION_SECRET`: `openssl rand -hex 32`. A chave secreta do Supabase **não** é usada pelo app: as ações administrativas usam o JWT do operador.
 
-## Cinco minutos na Philco
+## 3. Cloudflare (homologação)
 
-1. Abra /tv pelo controle. Confirme que a identidade da Bravox aparece com a fila vazia.
-2. Publique duas artes horizontais vigentes. Aguarde até 30 segundos mais a duração do slide corrente. Confira preços e rodapé do ponto em que os clientes ficam.
-3. Varie as quatro transições, teste uma arte vertical e ative a logo em um canto. Confira o preço sem cortes e a proporção do logo.
-4. Com o controle, selecione Tela cheia. Se o firmware mantiver a barra, a página deve continuar ajustada à área visível. Desligue a rede durante uma oferta configurada para vencer em um minuto. Ela deve desaparecer no prazo.
-5. Reconecte a rede e confirme a retomada. Durante um expediente, observe travamentos, legibilidade e recuperação após desligar a TV. A inicialização automática e a ocultação da barra dependem da Philco física.
+O site atual (`bravox-br.pages.dev`, Cloudflare Pages) não é alterado. O painel roda em um Worker separado:
+
+```bash
+npx wrangler login
+npx wrangler secret put SUPABASE_URL --env homolog
+npx wrangler secret put SUPABASE_PUBLISHABLE_KEY --env homolog
+npx wrangler secret put SESSION_SECRET --env homolog
+npm run deploy:homolog           # → https://bravox-painel-homolog.<conta>.workers.dev
+```
+
+Os segredos também podem ser cadastrados no painel: Workers & Pages → `bravox-painel-homolog` → Settings → Variables and Secrets. Depois de validar, aponte o domínio da loja em Settings → Domains & Routes.
+
+## 4. Segurança
+
+- A sessão fica em um cookie `__Host-` HttpOnly, Secure e SameSite=Strict, cifrado com AES-GCM. O navegador nunca recebe os tokens do Supabase.
+- Toda escrita exige o cabeçalho `X-CSRF-Token` e uma origem igual à do painel. O login também confere a origem.
+- O papel anônimo só executa `bravox_tv_playlist()`, que devolve apenas id, URL, tempo, transição e validade das ofertas publicadas e vigentes.
+- A edição grava a revisão lida: se outra pessoa alterou antes, a API devolve 409 e nada muda. A reordenação acontece numa única transação.
+- Ao substituir uma arte, o servidor gera e envia o novo JPG, confirma no banco e só então agenda a limpeza da versão anterior. Todo envio é reservado antes em `bravox_storage_cleanup`, então órfãos de falhas parciais são apagados depois.
+
+## 5. Testes
+
+```bash
+npm run typecheck && npm test            # unitários: validação, layout, JPG, sessão/CSRF, player ES5
+# Ponta a ponta (Worker rodando + Supabase real ou local):
+BASE_URL=http://127.0.0.1:8787 SUPABASE_URL=… SUPABASE_PUBLISHABLE_KEY=… \
+ADMIN_EMAIL=… ADMIN_PASSWORD=… USER_EMAIL=… USER_PASSWORD=… \
+  node --test --test-concurrency=1 tests/e2e/api.test.mjs && node tests/e2e/browser.mjs
+```
+
+Para testar sem tocar no projeto real: `npx supabase start` (Docker) aplica as migrations localmente.
+
+## 6. Roteiro de 5 minutos na Philco PTV32N5SE10HVA
+
+1. **0:00** Abra o navegador da TV em `…/tv`. Com a fila vazia, a tela fica vermelha com a logo Bravox. Aperte qualquer seta: o botão “Tela cheia” aparece focado. Aperte OK. Se a TV recusar, a reprodução continua; anote se a barra de endereço sumiu.
+2. **1:00** No celular, publique duas artes, uma horizontal e o encarte vertical, com transições diferentes. Em até 30 s mais o tempo do slide atual, elas entram na TV.
+3. **2:00** Da posição dos clientes, confira se preços, datas e rodapé estão inteiros e legíveis e se a marca-d'água não cobre informação.
+4. **3:00** Pause uma oferta e confirme que ela sai em até 30 s. Depois crie uma com término para daqui a 2 minutos.
+5. **4:00** Tire o cabo de rede ou desligue o Wi-Fi: a TV continua exibindo, e a oferta vencida sai no horário. Reconecte e confirme que novas alterações voltam a aparecer.
+
+A abertura automática ao ligar a TV e a ocultação da barra de endereço dependem do firmware v.1.5.1 e só podem ser confirmadas no aparelho.

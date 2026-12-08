@@ -1,7 +1,32 @@
 {
- "name":"bravox-painel","main":"worker/index.mjs","compatibility_date":"2026-12-08",
- "assets":{"directory":"./dist","binding":"ASSETS","run_worker_first":["/","/api/*","/tv","/tv/"],"html_handling":"auto-trailing-slash"},
- "images":{"binding":"IMAGES"},
- "rules":[{"type":"Data","globs":["**/*.jpg","**/*.png"],"fallthrough":true},{"type":"Text","globs":["**/*.html"],"fallthrough":true}],
- "observability":{"enabled":true,"traces":{"enabled":true}}
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Painel de ofertas da Mercearia Bravox: um único Worker na mesma origem
+  // entrega /admin (Next estático), /tv (Astro) e /api.
+  "name": "bravox-painel",
+  "main": "worker/src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none",
+    // Rotas atendidas primeiro pelo Worker; o resto sai direto dos arquivos estáticos.
+    "run_worker_first": ["/", "/api/*", "/tv", "/tv/"]
+  },
+  // O encarte de exemplo e as logos entram no bundle do Worker
+  // (o exemplo vai para o Storage privado, nunca para os arquivos públicos).
+  "rules": [{ "type": "Data", "globs": ["**/*.jpg", "**/*.png"], "fallthrough": true }],
+  "observability": { "enabled": true },
+  // SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY e SESSION_SECRET NÃO ficam aqui:
+  // localmente vêm de .dev.vars; na Cloudflare, de "wrangler secret put".
+  "env": {
+    // Homologação: Worker separado, sem tocar no site em produção.
+    "homolog": {
+      "name": "bravox-painel-homolog"
+      // Gerar o JPG 1366 × 768 em WebAssembly consome ~0,3–0,6 s de CPU.
+      // No plano Workers Free o limite é 10 ms por requisição: publicar/editar
+      // arte exige Workers Paid. Nesse plano, descomente a linha abaixo:
+      // , "limits": { "cpu_ms": 30000 }
+    }
+  }
 }

@@ -1,0 +1,17 @@
+# Copie para .dev.vars (fica fora do Git) e preencha.
+# Em produção/homologação, cadastre os mesmos nomes com:
+#   npx wrangler secret put SUPABASE_URL --env homolog
+#   npx wrangler secret put SUPABASE_PUBLISHABLE_KEY --env homolog
+#   npx wrangler secret put SESSION_SECRET --env homolog
+# ou no painel: Workers & Pages → bravox-painel-homolog → Settings → Variables and Secrets.
+
+# Supabase → Project Settings → Data API → Project URL
+SUPABASE_URL=https://SEU-PROJETO.supabase.co
+
+# Supabase → Project Settings → API Keys → Publishable key (sb_publishable_…)
+# NUNCA coloque aqui a chave secreta (sb_secret_…) nem a service_role.
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_SUBSTITUA
+
+# Segredo que cifra o cookie de sessão. Gere com: openssl rand -hex 32
+# Trocar este valor encerra todas as sessões abertas.
+SESSION_SECRET=
