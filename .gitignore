@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+node_modules/
+admin/.next/
+admin/out/
+tv/dist/
+tv/.astro/
+assets/*.jpg
+assets/*.png
+public/static/bravox-*.png
+dist/
+.dev.vars*
+.wrangler/
