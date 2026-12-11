@@ -17,11 +17,14 @@ import {
   CORNER_LABEL,
   parseSettings,
   TRANSITION_LABEL,
+  sniffImage,
   validateImage,
   ValidationError,
   WATERMARK_LABEL,
 } from '../../shared/validation';
+import { fillsScreen, fitArt, OUTPUT_HEIGHT, OUTPUT_WIDTH } from '../../shared/layout';
 import { api, ApiError, type SaveAction } from '../lib/api';
+import { needsShrink, shrinkImage } from '../lib/shrink';
 import { FramePreview } from './FramePreview';
 
 interface Props {
@@ -82,6 +85,23 @@ interface Picked {
   url: string;
   width: number;
   height: number;
+  /** Dimensões do arquivo escolhido, quando o painel precisou reduzi-lo. */
+  shrunkFrom?: { width: number; height: number };
+}
+
+/** Explica, em pixels da TV, como a arte vai ocupar a tela. */
+function framingNote(width: number, height: number): string {
+  if (fillsScreen(width, height)) {
+    const r = fitArt(width, height);
+    const cutX = r.width - OUTPUT_WIDTH;
+    const cutY = r.height - OUTPUT_HEIGHT;
+    if (cutX <= 1 && cutY <= 1) return 'Proporção 16:9: ocupa a tela inteira, sem laterais.';
+    const side = cutY > cutX ? `${Math.ceil(cutY / 2)} px em cima e embaixo` : `${Math.ceil(cutX / 2)} px em cada lado`;
+    return `Quase 16:9: ocupa a tela inteira, cortando ${side}. Mantenha textos longe das bordas.`;
+  }
+  return width / height < OUTPUT_WIDTH / OUTPUT_HEIGHT
+    ? 'Mais alta que a TV: aparece inteira, com laterais na cor escolhida abaixo.'
+    : 'Mais larga que a TV: aparece inteira, com faixas acima e abaixo na cor escolhida.';
 }
 
 export function Editor({ post, defaults, onClose, onSaved, onConflict }: Props) {
@@ -91,6 +111,7 @@ export function Editor({ post, defaults, onClose, onSaved, onConflict }: Props) 
   const [error, setError] = useState<{ message: string; field?: string; conflict?: boolean } | null>(null);
   const [busy, setBusy] = useState<SaveAction | null>(null);
   const [play, setPlay] = useState(0);
+  const [shrinking, setShrinking] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const uid = useId();
@@ -110,18 +131,31 @@ export function Editor({ post, defaults, onClose, onSaved, onConflict }: Props) 
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
 
-  async function pickFile(file: File | undefined) {
+  async function pickFile(input: File | undefined) {
     setFileError(null);
-    if (!file) return;
+    if (!input) return;
+    let file = input;
     try {
+      let bytes = new Uint8Array(await file.arrayBuffer());
+      let shrunkFrom: Picked['shrunkFrom'];
+      // Arte grande demais (ex.: 4231 × 2430 do Photoshop) é reduzida aqui
+      // mesmo, em vez de ser recusada: a TV só exibe 1366 × 768.
+      if (needsShrink(bytes)) {
+        setShrinking(true);
+        const before = sniffImage(bytes)!;
+        file = await shrinkImage(file);
+        bytes = new Uint8Array(await file.arrayBuffer());
+        shrunkFrom = { width: before.width, height: before.height };
+      }
       // Mesma validação do servidor: formato real, peso e dimensões.
-      const head = new Uint8Array(await file.arrayBuffer());
-      const info = validateImage(head);
+      const info = validateImage(bytes);
       if (picked) URL.revokeObjectURL(picked.url);
-      setPicked({ file, url: URL.createObjectURL(file), width: info.width, height: info.height });
+      setPicked({ file, url: URL.createObjectURL(file), width: info.width, height: info.height, shrunkFrom });
       if (!form.title.trim()) set('title', file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 120));
     } catch (err) {
       setFileError(err instanceof ValidationError ? err.message : 'Não foi possível ler este arquivo.');
+    } finally {
+      setShrinking(false);
     }
   }
 
@@ -222,7 +256,7 @@ export function Editor({ post, defaults, onClose, onSaved, onConflict }: Props) 
               transition={form.transition}
               transitionMs={form.transition_ms}
             />
-            <p className="hint">Prévia 16:9 com a mesma composição do JPG 1366 × 768 enviado à TV.</p>
+            <p className="hint">Prévia exata do que vai para a TV (1366 × 768 px, 16:9).</p>
           </div>
 
           <div className="editor-fields">
@@ -236,10 +270,19 @@ export function Editor({ post, defaults, onClose, onSaved, onConflict }: Props) 
                 aria-describedby={fieldId('image-help')}
               />
               <p id={fieldId('image-help')} className="help">
-                {picked
-                  ? `${picked.file.name}: ${picked.width} × ${picked.height} px`
-                  : 'JPG ou PNG, até 15 MB. Artes verticais aparecem inteiras, com laterais coloridas.'}
+                {shrinking
+                  ? 'Reduzindo a imagem para o tamanho da TV…'
+                  : picked
+                    ? picked.shrunkFrom
+                      ? `${picked.file.name}: reduzida de ${picked.shrunkFrom.width} × ${picked.shrunkFrom.height} para ${picked.width} × ${picked.height} px.`
+                      : `${picked.file.name}: ${picked.width} × ${picked.height} px.`
+                    : 'JPG ou PNG. Tamanho ideal: 1366 × 768 px ou 1920 × 1080 px (16:9). Arquivos maiores são reduzidos aqui.'}
               </p>
+              {src && !shrinking && (
+                <p className="help framing" aria-live="polite">
+                  {framingNote(width, height)}
+                </p>
+              )}
               {fileError && <p className="field-error">{fileError}</p>}
             </div>
 
@@ -404,20 +447,20 @@ export function Editor({ post, defaults, onClose, onSaved, onConflict }: Props) 
           {isDemo && <p className="help">O exemplo fica fora da programação. Para usá-lo na TV, duplique-o.</p>}
           {onAir ? (
             <>
-              <button type="submit" value="draft" className="btn btn-secondary" disabled={!!busy}>
+              <button type="submit" value="draft" className="btn btn-secondary" disabled={!!busy || shrinking}>
                 {busy === 'draft' ? 'Salvando…' : 'Tirar da TV e salvar rascunho'}
               </button>
-              <button type="submit" value="keep" className="btn btn-primary" disabled={!!busy}>
+              <button type="submit" value="keep" className="btn btn-primary" disabled={!!busy || shrinking}>
                 {busy === 'keep' ? 'Salvando…' : post?.state === 'paused' ? 'Salvar (continua pausada)' : 'Salvar e manter na TV'}
               </button>
             </>
           ) : (
             <>
-              <button type="submit" value="draft" className="btn btn-secondary" disabled={!!busy}>
+              <button type="submit" value="draft" className="btn btn-secondary" disabled={!!busy || shrinking}>
                 {busy === 'draft' ? 'Salvando…' : 'Salvar rascunho'}
               </button>
               {!isDemo && (
-                <button type="submit" value="publish" className="btn btn-primary" disabled={!!busy}>
+                <button type="submit" value="publish" className="btn btn-primary" disabled={!!busy || shrinking}>
                   {busy === 'publish' ? 'Publicando…' : 'Publicar na TV'}
                 </button>
               )}

@@ -50,6 +50,7 @@ img { display: block; max-width: 100%; }
 
 .muted { color: var(--muted); }
 .help { color: var(--muted); font-size: 0.9rem; }
+.help.framing { margin-top: 0.35rem; color: var(--charcoal); }
 .hint { color: var(--muted); font-size: 0.85rem; margin-top: 0.75rem; max-width: 70ch; }
 .loading { padding: 3rem 1rem; text-align: center; color: var(--muted); }
 
