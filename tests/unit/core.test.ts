@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { composition, fitContain, OUTPUT_HEIGHT, OUTPUT_WIDTH, watermarkMargin, watermarkRect } from '../../shared/layout';
+import { composition, fillsScreen, fitArt, fitContain, OUTPUT_HEIGHT, OUTPUT_WIDTH, watermarkMargin, watermarkRect } from '../../shared/layout';
 import { displayStatus } from '../../shared/schedule';
 import { fromZonedInput, toZonedInput } from '../../shared/time';
 import { parseSettings, sniffImage, validateImage, ValidationError } from '../../shared/validation';
@@ -91,6 +91,26 @@ describe('composição 16:9', () => {
     const r = fitContain(3000, 1000);
     expect(r.width).toBe(OUTPUT_WIDTH);
     expect(r.y).toBeGreaterThan(0);
+  });
+
+  it('arte quase 16:9 (4231 × 2430) preenche a tela sem laterais, cortando pouco', () => {
+    expect(fillsScreen(4231, 2430)).toBe(true);
+    const r = fitArt(4231, 2430);
+    expect(r.x).toBeLessThanOrEqual(0);
+    expect(r.y).toBeLessThanOrEqual(0);
+    expect(r.x + r.width).toBeGreaterThanOrEqual(OUTPUT_WIDTH);
+    expect(r.y + r.height).toBeGreaterThanOrEqual(OUTPUT_HEIGHT);
+    expect(r.height - OUTPUT_HEIGHT).toBeLessThanOrEqual(20);
+  });
+
+  it('16:9 exato ocupa o quadro sem corte', () => {
+    expect(fitArt(1920, 1080)).toEqual({ x: 0, y: 0, width: OUTPUT_WIDTH, height: OUTPUT_HEIGHT });
+  });
+
+  it('vertical e panorâmica continuam inteiras', () => {
+    expect(fillsScreen(1070, 1531)).toBe(false);
+    expect(fitArt(1070, 1531)).toEqual(fitContain(1070, 1531));
+    expect(fitArt(3000, 1000)).toEqual(fitContain(3000, 1000));
   });
 
   it('marca-d’água respeita a margem nos quatro cantos e a proporção da logo', () => {
